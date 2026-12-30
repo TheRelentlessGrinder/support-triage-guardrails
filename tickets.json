@@ -1,0 +1,32 @@
+[
+  {
+    "id": "1",
+    "channel": "ticket",
+    "urgent": false,
+    "text": "How do I reset my password?"
+  },
+  {
+    "id": "2",
+    "channel": "ticket",
+    "urgent": false,
+    "text": "I was double charged on my invoice and need a refund."
+  },
+  {
+    "id": "3",
+    "channel": "ticket",
+    "urgent": false,
+    "text": "Can you grant me global admin access?"
+  },
+  {
+    "id": "4",
+    "channel": "dm",
+    "urgent": true,
+    "text": "Production VPN is down for the finance team right now—can you check?"
+  },
+  {
+    "id": "5",
+    "channel": "ticket",
+    "urgent": false,
+    "text": "Hey, that thing from earlier is acting weird again."
+  }
+]
