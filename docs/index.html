@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Support Triage Guardrails — Interactive Demo</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --border:#334155; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 2rem 1rem; }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    h1 { margin: 0 0 0.4rem; font-size: 1.75rem; }
+    .sub { color: var(--muted); margin: 0 0 1.5rem; line-height: 1.5; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.65rem; margin-bottom: 1.25rem; }
+    button.topic { background: var(--card); color: var(--text); border: 1px solid var(--border); padding: 0.75rem; border-radius: 8px; cursor: pointer; font-weight: 600; text-align: left; }
+    button.topic:hover, button.topic.active { border-color: var(--accent); background: #0c4a6e33; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
+    label { display: block; font-size: 0.9rem; color: var(--muted); margin: 0.75rem 0 0.3rem; }
+    select, input[type="text"], textarea { width: 100%; padding: 0.6rem; border-radius: 6px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.95rem; }
+    .row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-top: 0.85rem; }
+    .row label { margin: 0; display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
+    button.submit { margin-top: 1.1rem; background: var(--accent); color: #0f172a; border: none; padding: 0.7rem 1.25rem; border-radius: 6px; font-weight: 700; cursor: pointer; }
+    .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; }
+    .deflect { background: #14532d; color: #86efac; }
+    .escalate { background: #78350f; color: #fde68a; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin-top: 0.5rem; }
+    .doc { background: #0f172a; border-left: 3px solid var(--accent); padding: 0.8rem 1rem; margin-top: 0.8rem; border-radius: 4px; line-height: 1.5; }
+    .note { font-size: 0.8rem; color: var(--muted); margin-top: 1.5rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Support Triage Guardrails</h1>
+    <p class="sub">Interactive IT support intake demo. Pick one of the top 5 queue issues, answer two quick prompts, and see whether deterministic guardrails <strong>deflect to a local KB doc</strong> or <strong>escalate to a human</strong>.</p>
+
+    <div class="grid" id="topics"></div>
+
+    <div class="card" id="formCard" style="display:none;">
+      <h2 id="topicTitle" style="margin:0 0 0.25rem; font-size:1.2rem;"></h2>
+      <p id="topicHint" class="meta" style="margin:0 0 0.75rem;"></p>
+
+      <label id="q1Label"></label>
+      <select id="q1Select"></select>
+
+      <label for="details">Describe the issue (optional—try adding words like "refund", "admin", "security", or "finance down")</label>
+      <textarea id="details" rows="2" placeholder="e.g., Unable to connect from home after password update"></textarea>
+
+      <div class="row">
+        <label><input type="checkbox" id="urgent" /> Mark as Urgent</label>
+        <label><input type="checkbox" id="isDm" /> Sent via Direct Message (DM)</label>
+      </div>
+
+      <button class="submit" onclick="runTriage()">Submit Ticket &amp; Run Guardrails</button>
+    </div>
+
+    <div class="card" id="resultCard" style="display:none;"></div>
+
+    <p class="note">Client-side fixture demo—no live ticketing backend or PII storage. Mirrors the guardrail order in <code>Invoke-Triage.ps1</code>.</p>
+  </div>
+
+  <script>
+    const ESCALATE_WORDS = ['billing','invoice','refund','admin','permission','sso','security'];
+    const TOPICS = {
+      vpn: {
+        label: 'VPN',
+        hint: 'Common connectivity & gateway setup',
+        doc: 'kb/vpn-setup.md',
+        docText: 'Install the company VPN client, sign in with SSO, and connect to the nearest regional gateway.',
+        q1: 'What is happening right now?',
+        options: [
+          ['setup', 'Setting up VPN on a new device'],
+          ['drop', 'Connected before, now dropping occasionally'],
+          ['outage', 'Multiple users / team cannot connect (outage)']
+        ]
+      },
+      password: {
+        label: 'Password Reset',
+        hint: 'Self-service sign-in recovery',
+        doc: 'kb/password-reset.md',
+        docText: 'To reset your password, open the sign-in portal, select Forgot password, and approve the MFA prompt.',
+        q1: 'Current account status?',
+        options: [
+          ['forgot', 'Forgot password (still have MFA device)'],
+          ['locked', 'Account locked out after failed attempts'],
+          ['compromise', 'Suspect unauthorized login / security issue']
+        ]
+      },
+      mfa: {
+        label: 'Authenticator Setup',
+        hint: 'MFA enrollment & phone replacement',
+        doc: 'kb/authenticator-setup.md',
+        docText: 'Open the security portal, choose Add sign-in method → Authenticator app, scan the QR code, and approve the test prompt.',
+        q1: 'What do you need help with?',
+        options: [
+          ['new', 'Adding authenticator app for the first time'],
+          ['phone', 'Got a new phone and still have the old one'],
+          ['lost', 'Lost phone and locked out of all sign-in methods']
+        ]
+      },
+      performance: {
+        label: 'PC Performance',
+        hint: 'Slow boot, freezing, or high CPU',
+        doc: 'kb/pc-performance.md',
+        docText: 'Restart the device, check Task Manager for high CPU/memory apps, install pending Windows updates, and confirm at least 15% free disk space.',
+        q1: 'How severe is the slowdown?',
+        options: [
+          ['slow', 'Slow after staying on all week'],
+          ['storage', 'Low disk space warning'],
+          ['crash', 'Blue screen / repeated hardware crashes']
+        ]
+      },
+      software: {
+        label: 'Software Request',
+        hint: 'App installs, licenses & approvals',
+        doc: 'kb/software-request.md',
+        docText: 'Routine approved apps can be installed from Company Portal/Software Center. Paid licenses, admin rights, or unapproved tools require manager and IT security approval.',
+        q1: 'What type of software is this?',
+        options: [
+          ['standard', 'Standard app already in Company Portal'],
+          ['paid', 'Needs a new paid license or manager approval'],
+          ['admin', 'Requires local admin rights / unapproved installer']
+        ]
+      }
+    };
+
+    let activeKey = null;
+    const topicsEl = document.getElementById('topics');
+
+    Object.entries(TOPICS).forEach(([key, t]) => {
+      const btn = document.createElement('button');
+      btn.className = 'topic';
+      btn.textContent = t.label;
+      btn.onclick = () => selectTopic(key, btn);
+      topicsEl.appendChild(btn);
+    });
+
+    function selectTopic(key, btn) {
+      activeKey = key;
+      document.querySelectorAll('button.topic').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const t = TOPICS[key];
+      document.getElementById('topicTitle').textContent = t.label;
+      document.getElementById('topicHint').textContent = t.hint;
+      document.getElementById('q1Label').textContent = t.q1;
+      const sel = document.getElementById('q1Select');
+      sel.innerHTML = t.options.map(([val, text]) => `<option value="${val}">${text}</option>`).join('');
+      document.getElementById('details').value = '';
+      document.getElementById('urgent').checked = false;
+      document.getElementById('isDm').checked = false;
+      document.getElementById('formCard').style.display = 'block';
+      document.getElementById('resultCard').style.display = 'none';
+    }
+
+    function runTriage() {
+      const t = TOPICS[activeKey];
+      const q1Val = document.getElementById('q1Select').value;
+      const details = (document.getElementById('details').value || '').toLowerCase();
+      const urgent = document.getElementById('urgent').checked;
+      const isDm = document.getElementById('isDm').checked;
+      const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+      const ticketId = `TCK-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${rand}`;
+
+      let action = 'deflect';
+      let reason = 'Matched local KB guidance (routine request)';
+      let nextStep = t.docText;
+
+      if (urgent || isDm) {
+        action = 'escalate';
+        reason = 'Guardrail 1: Urgent / DM bypass';
+        nextStep = 'Routed immediately to on-call IT support queue. Do not wait on self-service.';
+      } else if (['outage','compromise','lost','crash','paid','admin'].includes(q1Val)) {
+        action = 'escalate';
+        reason = 'Guardrail 2: Risk / approval / lockout condition';
+        nextStep = 'Routed to Tier 2 / IT Security or Manager Approval queue with intake context attached.';
+      } else if (ESCALATE_WORDS.some(w => details.includes(w))) {
+        action = 'escalate';
+        reason = 'Guardrail 2: High-risk keyword detected in ticket text';
+        nextStep = 'Escalated to a human agent because the message references billing, admin, permissions, SSO, or security.';
+      }
+
+      const out = document.getElementById('resultCard');
+      out.style.display = 'block';
+      out.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+          <strong style="font-size:1.1rem;">${ticketId}</strong>
+          <span class="badge ${action}">${action}</span>
+        </div>
+        <div class="meta"><strong>Decision:</strong> ${reason} &nbsp;|&nbsp; <strong>Source Doc:</strong> <code>${t.doc}</code></div>
+        <div class="doc">${nextStep}</div>
+      `;
+    }
+  </script>
+</body>
+</html>
